@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CheckLedger, handBack, isDocPath, jobVerdict, judgeAnswer, recheckStatus, replyReplaced, runTurnWithHandBack, verdict, withVerdict } from '../kahneman-loop.ts';
+import { CheckLedger, handBack, handBackNames, isDocPath, jobVerdict, judgeAnswer, recheckStatus, replyReplaced, runTurnWithHandBack, verdict, withVerdict } from '../kahneman-loop.ts';
 
 test('the verdict comes first in a tool result', () => {
   const out = withVerdict({ status: 'starting', jobId: 'j1' }, verdict.notDoneYet('live', 'starting', 'its status is "done"'));
@@ -311,4 +311,52 @@ test('runTurnWithHandBack: the harness looks when nothing checked the change, an
   await runTurnWithHandBack({ messages: ['hi'], ledger: f, run: run4, continueWith: (r, x) => [r, x], look: async () => { looked++; return seen(null); } });
   await runTurnWithHandBack({ messages: ['hi'], ledger: new CheckLedger(), run: async () => 'r', continueWith: (r, x) => [r, x], look: async () => { looked++; return seen(null); } });
   assert.equal(looked, 0);
+});
+
+test('runTurnWithHandBack: the answer is judged on the two checks the hand-back named, not a third it left out', async () => {
+  const toolbar = () => {
+    const l = new CheckLedger();
+    for (const k of ['save', 'export', 'cancel']) l.record(k, false, 'nothing changed');
+    return l;
+  };
+  const l = toolbar();
+  const sent: string[] = [];
+  const shown: string[][] = [];
+  let calls = 0;
+  const run = async (m: string[]) => {
+    if (++calls === 2) {
+      sent.push(m[m.length - 1]);
+      l.recordEdit('toolbar.ts');
+      l.record('save', true);
+      l.record('export', true);
+    }
+    return `r${calls}`;
+  };
+  const out = await runTurnWithHandBack({ messages: ['go'], ledger: l, run, continueWith: (r, f) => [r, f], failedBefore: ['export'], onRecheck: s => shown.push(s.checks) });
+  assert.deepEqual(out, { reply: 'r2', handedBack: true, outcome: 'confirmed' });
+  assert.match(sent[0], /came back failed: export \(nothing changed\); save \(nothing changed\)\./);
+  assert.doesNotMatch(sent[0], /cancel/);
+  assert.deepEqual(shown, [['export', 'save']], 'the status names the same two as the hand-back');
+  assert.equal(l.standingFailures().length, 1, 'cancel still fails; it was just never asked about');
+
+  // A check the agent runs again after the hand-back is part of its answer.
+  const again = toolbar();
+  let n = 0;
+  const run2 = async () => {
+    if (++n === 2) {
+      again.recordEdit('toolbar.ts');
+      for (const k of ['save', 'export']) again.record(k, true);
+      again.record('cancel', false, 'still nothing');
+    }
+    return `r${n}`;
+  };
+  assert.equal((await runTurnWithHandBack({ messages: ['go'], ledger: again, run: run2, continueWith: (r, f) => [r, f] })).outcome, 'contradicted');
+});
+
+test('handBackNames: a repeat first, then what reached, then what stopped short', () => {
+  const run = (key: string, reached = true) => ({ key, ok: false, ...(reached ? {} : { reached: false }) });
+  assert.deepEqual(handBackNames({ failures: [run('a', false), run('b'), run('c')], failedBefore: ['c'] }).map(r => r.key), ['c', 'b']);
+  assert.deepEqual(handBackNames({ failures: [run('a', false), run('b')] }).map(r => r.key), ['b', 'a']);
+  assert.deepEqual(handBackNames({ failures: [run('a', false), run('b', false), run('c', false)] }).map(r => r.key), ['a', 'b']);
+  assert.deepEqual(handBackNames({ failures: [], stale: [{ key: 's', ok: true }], look: { key: 'page', saw: null } }), []);
 });

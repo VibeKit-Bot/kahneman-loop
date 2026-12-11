@@ -334,7 +334,9 @@ const { reply, outcome } = await runTurnWithHandBack({
 If your loop doesn't fit `runTurnWithHandBack`, call `handBack({ failures: ledger.standingFailures(),
 stale: ledger.staleChecks(), alreadyHandedBack })` where your turn ends. It returns the message to
 send, or `null`. A standing failure goes back first, then your harness's own `look`, then an out-of-date
-pass. After the answer, `judgeAnswer` says what fresh evidence makes of it. Pass `failedBefore`, the
+pass. After the answer, `judgeAnswer` says what fresh evidence makes of it. A hand-back names at most two
+failures (`handBackNames` says which), and the answer is judged on those and on checks run after it,
+not on a failure it never asked about. Pass `failedBefore`, the
 keys still failing at the end of an earlier turn, so a repeat failure asks for the cause; the ledger
 starts fresh each turn, so the session keeps these. Pass `recheck`
 to name how your harness runs the check again, and `note` for anything that gets past the failure
@@ -344,7 +346,7 @@ their brackets, since they come from what the check saw. If your harness has evi
 as a page it loaded, pass it as `look` rather than writing your own message: it goes back in the same
 order and ends with `replyReplaced()`, so the answer is written the same way. A clean look
 (`saw: null`) is a pass after the change, so it also clears an out-of-date pass. Show the user
-`recheckStatus({ failures, look, stale })` while the second round runs, or build your own line from its
+`recheckStatus({ failures, look, stale, failedBefore })` while the second round runs, or build your own line from its
 `kind` and `checks`: without it, an agent that seemed done and starts again reads as a stall.
 
 ## Results

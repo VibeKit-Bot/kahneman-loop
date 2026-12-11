@@ -137,14 +137,25 @@ export class CheckLedger {
     this.edits.push({ what, after: this.runs.length });
   }
 
-  /** Checks whose most recent run failed. */
-  standingFailures(): CheckRun[] {
-    const latest = new Map<string, CheckRun>();
-    for (const run of this.runs) {
+  /**
+   * Checks whose most recent run failed. With `among`, only those the answer
+   * to a hand-back is judged on: the keys it named (handBackNames) and any
+   * check whose latest run came at or after `mark` (`size` when you handed
+   * back). A failure the hand-back left out was never asked about, so it
+   * neither holds the answer back nor confirms it unless the agent runs it
+   * again.
+   */
+  standingFailures(among?: { keys: readonly string[]; mark: number }): CheckRun[] {
+    const latest = new Map<string, number>();
+    this.runs.forEach((run, i) => {
       latest.delete(run.key);
-      latest.set(run.key, run);
-    }
-    return [...latest.values()].filter(run => !run.ok);
+      latest.set(run.key, i);
+    });
+    return [...latest.values()].filter(i => !this.runs[i].ok && this.judged(i, among)).map(i => this.runs[i]);
+  }
+
+  private judged(i: number, among?: { keys: readonly string[]; mark: number }): boolean {
+    return !among || among.keys.includes(this.runs[i].key) || i >= among.mark;
   }
 
   /**
@@ -185,12 +196,13 @@ export class CheckLedger {
    * reached what it tests. Only these speak about the code as it is now: a
    * failure from before a repair is about a version that no longer exists,
    * and one that stopped short (`reached: false`) is about no version at all.
+   * `among` as in standingFailures.
    */
-  freshFailures(): CheckRun[] {
+  freshFailures(among?: { keys: readonly string[]; mark: number }): CheckRun[] {
     const since = this.edits[this.edits.length - 1]?.after ?? 0;
     const latest = new Map<string, number>();
     this.runs.forEach((run, i) => latest.set(run.key, i));
-    return [...latest.values()].filter(i => i >= since && !this.runs[i].ok && this.runs[i].reached !== false).map(i => this.runs[i]);
+    return [...latest.values()].filter(i => i >= since && !this.runs[i].ok && this.runs[i].reached !== false && this.judged(i, among)).map(i => this.runs[i]);
   }
 
   /**
@@ -257,6 +269,27 @@ export function replyReplaced(language?: string): string {
 }
 
 /**
+ * The checks a hand-back names, at most two, in the order it names them: a
+ * failure that came back on an earlier turn first, then other failures that
+ * reached what they test, then ones that stopped short; or the first two
+ * stopped-short ones when none reached; else the first two stale passes. The
+ * answer it buys is about these, so judge it on them (`standingFailures`,
+ * `freshFailures` and `passedAfter` with their keys): a third failure the
+ * hand-back left out was never asked about. Empty for a look hand-back.
+ */
+export function handBackNames(input: { failures: CheckRun[]; look?: Look; stale?: CheckRun[]; failedBefore?: readonly string[] }): CheckRun[] {
+  if (input.failures.length) {
+    const before = new Set(input.failedBefore ?? []);
+    const reached = input.failures.filter(f => f.reached !== false);
+    if (!reached.length) return input.failures.slice(0, 2);
+    const repeated = reached.filter(f => before.has(f.key));
+    return [...repeated, ...reached.filter(f => !before.has(f.key)), ...input.failures.filter(f => f.reached === false)].slice(0, 2);
+  }
+  if (input.look?.saw || !input.stale?.length || input.look?.saw === null) return [];
+  return input.stale.slice(0, 2);
+}
+
+/**
  * The one message that hands a failed check, or a pass the code has since
  * moved past, back. Null when there is nothing to hand back, or when this
  * turn already used its hand-back (one round, never a loop).
@@ -312,9 +345,8 @@ export function handBack(input: {
   note?: string;
 }): string | null {
   if (input.alreadyHandedBack) return null;
-  const named = (runs: CheckRun[]): string =>
-    runs
-      .slice(0, 2)
+  const named = (): string =>
+    handBackNames(input)
       .map(f => `${clip(f.key, 120)}${f.detail ? ` (${clip(f.detail, 160)})` : ''}`)
       .join('; ');
   const note = input.note?.trim() ? ` ${input.note.trim()}` : '';
@@ -325,7 +357,7 @@ export function handBack(input: {
       ? 'It stopped at the same point on an earlier turn too, so do not run it again unchanged unless you changed what stopped it. '
       : '';
     return (
-      `[System: your own check this turn stopped before it reached what it was meant to test: ${named(input.failures)}.${note} ` +
+      `[System: your own check this turn stopped before it reached what it was meant to test: ${named()}.${note} ` +
       `A check that stops there shows nothing about the change, working or broken. ${again}` +
       'Look at where it stopped. If your change should have put that there, or cleared what was in the way, that is the bug: fix it. ' +
       `Otherwise get the check past that point and ${input.recheck || 'run the check again'}. ` +
@@ -337,7 +369,7 @@ export function handBack(input: {
   const repeated = reached.filter(f => before.has(f.key));
   if (repeated.length) {
     return (
-      `[System: your own check this turn came back failed: ${named([...repeated, ...failures.filter(f => !repeated.includes(f))])}.${note} ` +
+      `[System: your own check this turn came back failed: ${named()}.${note} ` +
       'It failed on an earlier turn too. A failed check is not done, whatever the reply says. ' +
       `Look for the cause before you run it again unchanged: read the error, the logs and the code the check goes through. Fix what you find, then ${input.recheck || 'run the check again'}. ` +
       `If you cannot find or fix the cause, say plainly that it still fails, what you tried and what you need to fix it. ` +
@@ -346,7 +378,7 @@ export function handBack(input: {
   }
   if (failures.length) {
     return (
-      `[System: your own check this turn came back failed: ${named(failures)}.${note} A failed check is not done, whatever the reply says. ` +
+      `[System: your own check this turn came back failed: ${named()}.${note} A failed check is not done, whatever the reply says. ` +
       `Fix the cause and ${input.recheck || 'run the check again'}. If you cannot fix it, say plainly that it failed and why. ` +
       `${replyReplaced(input.language)}]`
     );
@@ -358,7 +390,7 @@ export function handBack(input: {
   }
   if (input.stale?.length && input.look?.saw !== null) {
     return (
-      `[System: you changed the code after your own check passed: ${named(input.stale)}.${note} That pass checked the code before the change, so it does not show the change works. ` +
+      `[System: you changed the code after your own check passed: ${named()}.${note} That pass checked the code before the change, so it does not show the change works. ` +
       `Before you say it works, ${input.recheck || 'run the check again'}. If you cannot, say plainly that the change is not checked. ` +
       `${replyReplaced(input.language)}]`
     );
@@ -386,7 +418,7 @@ export function judgeAnswer(input: {
   handedBack: 'check' | 'stale' | 'look';
   /** False when what your checks see is not the version the answer describes (a change still waiting to deploy). Default true. */
   current?: boolean;
-  /** Failed checks standing after the answer (`ledger.standingFailures()`), and how many of them ran after the last change (`ledger.freshFailures()`). */
+  /** Failed checks standing after the answer, and how many of them ran after the last change: `ledger.standingFailures(among)` and `ledger.freshFailures(among)`, `among` being the handed-back keys (handBackNames) and the mark. */
   standing: number;
   fresh: number;
   /** `ledger.passedAfter(<the handed-back keys>, <ledger.size when you handed back>)`. */
@@ -418,7 +450,7 @@ export interface RecheckStatus {
  * its own copy or shows it in the user's language. Null when there is
  * nothing to hand back.
  */
-export function recheckStatus(input: { failures: CheckRun[]; look?: Look; stale?: CheckRun[] }): RecheckStatus | null {
+export function recheckStatus(input: { failures: CheckRun[]; look?: Look; stale?: CheckRun[]; failedBefore?: readonly string[] }): RecheckStatus | null {
   if (!input.failures.length && input.look?.saw) {
     const checks = [clip(input.look.key, 60)];
     return { kind: 'look', checks, text: `Rechecking: ${checks[0]} found a problem after the reply, so the agent is taking another look before it replies.` };
@@ -426,7 +458,7 @@ export function recheckStatus(input: { failures: CheckRun[]; look?: Look; stale?
   const failed = input.failures.length > 0;
   const runs = failed ? input.failures : input.look?.saw === null ? [] : input.stale ?? [];
   if (!runs.length) return null;
-  const checks = runs.slice(0, 2).map(r => clip(r.key, 60));
+  const checks = handBackNames(input).map(r => clip(r.key, 60));
   const named = checks.join(' and ');
   if (failed && runs.every(r => r.reached === false)) {
     return { kind: 'unreached', checks, text: `Rechecking: ${named} could not get to what it tests this turn, so the agent is taking another look before it replies.` };
@@ -486,16 +518,18 @@ export async function runTurnWithHandBack<M>(opts: {
   }
   const fact = handBack({ failures, look, stale, alreadyHandedBack: false, language: opts.language, failedBefore: opts.failedBefore, recheck: opts.recheck });
   if (!fact) return { reply, handedBack: false };
-  const status = recheckStatus({ failures, look, stale });
+  const status = recheckStatus({ failures, look, stale, failedBefore: opts.failedBefore });
   if (status) opts.onRecheck?.(status);
   const mark = ledger.size;
   const answer = await opts.run([...opts.messages, ...opts.continueWith(reply, fact)]);
   const handedBack = failures.length ? 'check' : look ? 'look' : 'stale';
-  const keys = (failures.length ? failures : stale).map(f => f.key);
+  // Judged on what the hand-back named and what ran after it (handBackNames).
+  const keys = handBackNames({ failures, look, stale, failedBefore: opts.failedBefore }).map(f => f.key);
+  const among = { keys, mark };
   const outcome = judgeAnswer({
     handedBack,
-    standing: ledger.standingFailures().length,
-    fresh: ledger.freshFailures().length,
+    standing: ledger.standingFailures(among).length,
+    fresh: ledger.freshFailures(among).length,
     checkedFinal: handedBack !== 'look' && ledger.passedAfter(keys, mark),
     lookAgain: handedBack === 'look' ? await lookAt(answer) : undefined,
   });
