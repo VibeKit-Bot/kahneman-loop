@@ -516,15 +516,18 @@ export async function runTurnWithHandBack<M>(opts: {
     if (seen?.saw) look = seen;
     else if (seen) stale = [];
   }
-  const fact = handBack({ failures, look, stale, alreadyHandedBack: false, language: opts.language, failedBefore: opts.failedBefore, recheck: opts.recheck });
+  // A copy, so a caller that edits its own list during the second round does
+  // not change which checks the hand-back named or how the answer is judged.
+  const failedBefore = opts.failedBefore ? [...opts.failedBefore] : undefined;
+  const fact = handBack({ failures, look, stale, alreadyHandedBack: false, language: opts.language, failedBefore, recheck: opts.recheck });
   if (!fact) return { reply, handedBack: false };
-  const status = recheckStatus({ failures, look, stale, failedBefore: opts.failedBefore });
+  // Judged on what the hand-back named and what ran after it (handBackNames).
+  const keys = handBackNames({ failures, look, stale, failedBefore }).map(f => f.key);
+  const status = recheckStatus({ failures, look, stale, failedBefore });
   if (status) opts.onRecheck?.(status);
   const mark = ledger.size;
   const answer = await opts.run([...opts.messages, ...opts.continueWith(reply, fact)]);
   const handedBack = failures.length ? 'check' : look ? 'look' : 'stale';
-  // Judged on what the hand-back named and what ran after it (handBackNames).
-  const keys = handBackNames({ failures, look, stale, failedBefore: opts.failedBefore }).map(f => f.key);
   const among = { keys, mark };
   const outcome = judgeAnswer({
     handedBack,

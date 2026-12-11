@@ -351,6 +351,23 @@ test('runTurnWithHandBack: the answer is judged on the two checks the hand-back 
     return `r${n}`;
   };
   assert.equal((await runTurnWithHandBack({ messages: ['go'], ledger: again, run: run2, continueWith: (r, f) => [r, f] })).outcome, 'contradicted');
+
+  // The caller's own list changing during the second round does not move the verdict.
+  const kept = toolbar();
+  const prior = ['cancel'];
+  let k = 0;
+  const run3 = async () => {
+    if (++k === 2) {
+      kept.recordEdit('toolbar.ts');
+      for (const key of ['cancel', 'save']) kept.record(key, true);
+      prior.length = 0;
+    }
+    return `r${k}`;
+  };
+  const named: string[][] = [];
+  const out3 = await runTurnWithHandBack({ messages: ['go'], ledger: kept, run: run3, continueWith: (r, f) => [r, f], failedBefore: prior, onRecheck: s => { named.push(s.checks); prior.splice(0); } });
+  assert.deepEqual(named, [['cancel', 'save']]);
+  assert.equal(out3.outcome, 'confirmed', 'judged on cancel and save, the two it named, not on export');
 });
 
 test('handBackNames: a repeat first, then what reached, then what stopped short', () => {
