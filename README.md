@@ -2,6 +2,8 @@
 
 <img alt="The Kahneman Loop (System 1.5): 40% fewer false claims in a replay (replies needing a correction fell from 25% to 15% on real production turns replayed where a check failed or a job wasn't done yet), for about 1% more tokens and about 1% more time." src="assets/hero.png">
 
+*The figures above come from a replay of real production turns, not from live traffic (see [Results](#results)). "Today" is the replayed arm without the Kahneman Loop.*
+
 **AI agents say "done" when it isn't.** The deploy hadn't finished, or the test the agent just ran had failed, and
 it tells the user it's fixed anyway. The Kahneman Loop puts what really happened in front of the agent before
 it replies, and hands its own failed check back once before it can say "done". When the agent checked
