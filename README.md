@@ -33,6 +33,20 @@ system in, once. [Use it](#use-it) comes first. [How it works](#how-it-works-sys
 
 ### Claude Code: one hook
 
+**Install it as a plugin.** In Claude Code, run these two commands:
+
+```
+/plugin marketplace add VibeKit-Bot/kahneman-loop
+/plugin install kahneman-loop@kahneman-loop
+```
+
+That registers the Stop hook for every project. Run `/hooks` to see it, listed under `Stop` as coming from the
+plugin. The plugin runs [claude-code/stop-hook.mjs](claude-code/stop-hook.mjs) as it is, with no arguments, so
+the hook only reads the transcript and never runs anything. A plugin's hook is the same for every project, so
+`--check` (below) needs the settings way. Use one way or the other, not both, or the hook runs twice.
+
+**Or set it up by hand.** Clone the repo and add the hook to your settings:
+
 ```bash
 git clone https://github.com/VibeKit-Bot/kahneman-loop ~/kahneman-loop
 ```
@@ -79,7 +93,7 @@ When it hands back, you see why Claude started working again:
 Kahneman Loop: `npm test` failed this turn, so Claude is taking another look before it finishes.
 ```
 
-**Let it look for itself (optional).** Add `--check` with your project's check, and a `timeout` (in
+**Let it look for itself (optional, settings way only).** Add `--check` with your project's check, and a `timeout` (in
 seconds) longer than the check takes:
 
 ```json
