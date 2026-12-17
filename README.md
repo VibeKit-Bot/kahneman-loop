@@ -213,6 +213,8 @@ Loop is a single extra round, and only when the evidence says the story is wrong
 
 ## Use it
 
+For models the saved-change note alone does not move, `savedChangeNotes({ checkNote: true })` adds one more block that asks for a check, once, after the last change (pass a string to use your own text).
+
 ### Claude Code: one hook
 
 ```bash

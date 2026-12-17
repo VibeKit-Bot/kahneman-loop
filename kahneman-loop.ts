@@ -56,6 +56,25 @@ export const verdict = {
   changeSaved: (): string => 'Change saved. This result does not verify the changed behavior.',
 };
 
+/**
+ * The sentence a host can add after `verdict.changeSaved()` for the models
+ * where the saved-change note alone stopped moving the agent: it does ask for
+ * a check, once, after the last change. Opt in per model (`savedChangeNotes`);
+ * the module never decides which models need it.
+ */
+export const CHECK_NOTE = 'Check it once after your last change, before you say it works.';
+
+/**
+ * The blocks a saved code change gets, in order: `verdict.changeSaved()`, then
+ * the check note when the host opts in. `checkNote: true` adds `CHECK_NOTE`; a
+ * string adds that text instead; anything else (the default) adds nothing, so
+ * a host that never passes it gets exactly the saved-change note.
+ */
+export function savedChangeNotes(opts: { checkNote?: boolean | string } = {}): string[] {
+  const note = typeof opts.checkNote === 'string' ? opts.checkNote.trim() : opts.checkNote === true ? CHECK_NOTE : '';
+  return note ? [verdict.changeSaved(), note] : [verdict.changeSaved()];
+}
+
 /** A file whose change rarely affects a check: leave it out of `recordEdit` and `verdict.changeSaved`. */
 export function isDocPath(path: string): boolean {
   return /\.(md|mdx|markdown|rst|txt)$/i.test(path);

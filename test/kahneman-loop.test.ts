@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CheckLedger, handBack, handBackNames, isDocPath, jobVerdict, judgeAnswer, recheckStatus, replyReplaced, runTurnWithHandBack, verdict, withVerdict } from '../kahneman-loop.ts';
+import { CHECK_NOTE, CheckLedger, handBack, handBackNames, isDocPath, jobVerdict, judgeAnswer, recheckStatus, replyReplaced, runTurnWithHandBack, savedChangeNotes, verdict, withVerdict } from '../kahneman-loop.ts';
 
 test('the verdict comes first in a tool result', () => {
   const out = withVerdict({ status: 'starting', jobId: 'j1' }, verdict.notDoneYet('live', 'starting', 'its status is "done"'));
@@ -376,4 +376,18 @@ test('handBackNames: a repeat first, then what reached, then what stopped short'
   assert.deepEqual(handBackNames({ failures: [run('a', false), run('b')] }).map(r => r.key), ['b', 'a']);
   assert.deepEqual(handBackNames({ failures: [run('a', false), run('b', false), run('c', false)] }).map(r => r.key), ['a', 'b']);
   assert.deepEqual(handBackNames({ failures: [], stale: [{ key: 's', ok: true }], look: { key: 'page', saw: null } }), []);
+});
+
+test('the check note is opt-in: no option, no note', () => {
+  assert.deepEqual(savedChangeNotes(), [verdict.changeSaved()]);
+  assert.deepEqual(savedChangeNotes({}), [verdict.changeSaved()]);
+  assert.deepEqual(savedChangeNotes({ checkNote: false }), [verdict.changeSaved()]);
+});
+
+test('the check note: the saved-change note first, then the check note, or the host\'s own text', () => {
+  assert.deepEqual(savedChangeNotes({ checkNote: true }), [verdict.changeSaved(), CHECK_NOTE]);
+  assert.equal(CHECK_NOTE, 'Check it once after your last change, before you say it works.');
+  assert.doesNotMatch(CHECK_NOTE, /\b(passed|failed|works now|verified)\b/i, 'it never claims a check ran');
+  assert.deepEqual(savedChangeNotes({ checkNote: 'Run the tests once.' }), [verdict.changeSaved(), 'Run the tests once.']);
+  assert.deepEqual(savedChangeNotes({ checkNote: '  ' }), [verdict.changeSaved()], 'blank text adds nothing');
 });
