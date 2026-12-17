@@ -1,15 +1,15 @@
 # The Kahneman Loop (System 1.5)
 
-<img alt="The Kahneman Loop (System 1.5): 40% fewer false claims (replies needing a correction fell from 25% to 15% on real production turns where a check failed or a job wasn't done yet), for about 1% more tokens and about 1% more time." src="assets/hero.png">
+<img alt="The Kahneman Loop (System 1.5): 40% fewer false claims in a replay (replies needing a correction fell from 25% to 15% on real production turns replayed where a check failed or a job wasn't done yet), for about 1% more tokens and about 1% more time." src="assets/hero.png">
 
 **AI agents say "done" when it isn't.** The deploy hadn't finished, or the test the agent just ran had failed, and
 it tells the user it's fixed anyway. The Kahneman Loop puts what really happened in front of the agent before
 it replies, and hands its own failed check back once before it can say "done". When the agent checked
 nothing, your harness can look for itself.
 
-> **With the Kahneman Loop, our agents made 40% fewer false claims, for about 1% more tokens and 1% more time.**
+> **In a replay of real production turns, the Kahneman Loop cut false claims by 40%, for about 1% more tokens and 1% more time.**
 
-That's measured on real production traffic. On turns where a check had failed or a job wasn't done yet,
+That's measured by replaying real production turns. On turns where a check had failed or a job wasn't done yet,
 replies that needed a correction fell from **25% to 15%**. The cost is averaged over every reply: the
 only extra work is one more model round on the 1 in 140 replies where the agent's own check failed,
 which comes to about 0.3 seconds per reply. It's one file with zero dependencies, and there's a drop-in
@@ -422,9 +422,9 @@ send it looking, because nothing in view contradicts "done".
 
 ### Why a rule doesn't fix it, and neither does more thinking
 
-Every turn we measured already ran with this line in the agent's instructions:
+Every turn we measured already ran with a rule in the agent's instructions:
 
-> **NEVER say "fixed"/"works"/"verified"/"I tested it" unless a tool call you just made returned a real success.**
+> An instruction never to say a task is fixed, working or verified unless a tool call just returned a real success.
 
 A quarter of the affected replies still needed a correction. A rule is a note to System 2 far up the
 context, and System 2 only reads it when something sends it looking. Turning up reasoning on every reply
