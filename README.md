@@ -24,196 +24,10 @@ conclusion from whatever is in front of it, and a slow one that can check that c
 bothers unless something surprises it. An agent has both. What it lacks is the surprise when its own
 evidence says it's wrong. The Kahneman Loop is that missing piece. It does no thinking of its own: it
 shows the fast system the fact it was missing, and when the agent's own check failed, it calls the slow
-system in, once. [Background](#background-how-people-jump-to-conclusions) has the psychology, and
-[How it works](#how-it-works-system-15) has the code.
-
-## Background: how people jump to conclusions
-
-### The availability heuristic
-
-In 1973, Amos Tversky and Daniel Kahneman showed that people judge how common or likely something is
-by how easily examples come to mind. Ask whether English has more words that *start* with K or more
-words with K as the *third* letter, and most people say "start with K", because those words are easier
-to recall. There are actually more of the second kind.
-
-### System 1 and System 2
-
-Kahneman later folded that finding, and decades of others, into one picture of the mind
-(*Thinking, Fast and Slow*, 2011). It has two characters.
-
-- **System 1** is fast and automatic. It reads a face, finishes "bread and ...", and turns whatever is
-  in front of it into a story that makes sense, with no effort and no feeling of having done anything.
-  The availability heuristic is System 1 at work.
-- **System 2** is slow and deliberate. It does long division, checks an argument and follows a rule it
-  was given. It can catch System 1's mistakes, but it's expensive, and Kahneman calls it lazy: most of
-  the time it endorses whatever System 1 hands it.
-
-Try this: *a bat and a ball cost $1.10 together. The bat costs $1.00 more than the ball. How much does
-the ball cost?* The answer that comes to mind is 10 cents. It's wrong (the ball costs 5 cents), and
-Kahneman reports that more than half of the students asked at Harvard, MIT and Princeton gave it anyway.
-System 2 could have checked it in a few seconds. It didn't, because nothing felt wrong.
-
-That's the part that matters here: **System 2 doesn't decide for itself when to look.** System 1 calls
-it in when it runs into trouble, such as a question it has no answer for, or a surprise that breaks the
-story it was telling.
-
-### WYSIATI: What You See Is All There Is
-
-System 1 builds the most coherent story it can from the information in front of it and doesn't ask
-what's missing. Kahneman's name for this is **WYSIATI: What You See Is All There Is**. Confidence comes
-from how well the story hangs together, not from how complete the evidence is.
-
-That's what makes a missing fact so dangerous: it can't surprise anyone. A fact that contradicts the
-story wakes System 2 up. A fact that isn't in view does nothing at all.
-
-## Why agents say "done"
-
-An LLM writing a reply works like System 1: it writes the most coherent continuation of what's in its
-context. Its "mind" is the context window, and what's available is what stands out in it: what's
-recent, what's repeated and what's near the end. This has been measured: language models use
-information at the start and end of a long context much better than information in the middle.
-
-Now look at the moment an agent writes the reply that ends a turn. Two things are reliably in view: its
-own plan ("fix the login bug, deploy it, done"), which it has restated many times, and the last tool
-result. Three things reliably aren't:
-
-- **What a tool result didn't establish.** `{"jobId":"d_81","status":"starting"}` doesn't say the
-  deploy finished. The agent reads "deploy" and writes "it's live".
-- **A check that failed twenty steps ago.** The test run that came back red is in the middle of a long
-  context. The plan is right here. The agent writes "fixed, all tests pass".
-- **That a pass has gone out of date.** The tests passed, then the agent changed one more file. The
-  green run is still in context and easy to recall, so it still reads as evidence. Nothing in view says
-  it checked code that no longer exists.
-
-So it tells the most coherent story it can see, and that story is "done". The agent isn't lying. It's
-WYSIATI.
-
-The agent does have a System 2. It can run the test again, read the logs or open the page, and a
-reasoning model can think at length before it answers. What it doesn't have is the surprise that would
-send it looking, because nothing in view contradicts "done".
-
-### Why a rule doesn't fix it, and neither does more thinking
-
-Every turn we measured already ran with this line in the agent's instructions:
-
-> **NEVER say "fixed"/"works"/"verified"/"I tested it" unless a tool call you just made returned a real success.**
-
-A quarter of the affected replies still needed a correction. A rule is a note to System 2 far up the
-context, and System 2 only reads it when something sends it looking. Turning up reasoning on every reply
-pays System 2's price on every reply, including the many where nothing went wrong, and the reasoning
-starts from the same context, where the failed check is still twenty steps back.
-
-## How it works: System 1.5
-
-The Kahneman Loop sits between the two systems. It's code in your harness, not another model, and it
-does no thinking of its own. It does what System 1 can't do for itself: show the missing fact, raise
-the surprise when the evidence says the story is wrong, and look for itself when the agent checked
-nothing.
-
-**1. Show the missing fact: verdict-first tool results.** WYSIATI can't be argued with, so change what's
-seen. A tool result that doesn't establish the outcome says so in its first field, in plain words:
-
-```diff
-- {"jobId":"d_81","status":"starting"}
-+ {"verified":false,"verdict":"NOT live yet: this job is \"starting\". It is live only when its status is \"done\".","jobId":"d_81","status":"starting"}
-```
-
-The same goes for a check that couldn't run (`NOT checked: the page did not render`) and a call
-that was refused (`NOT checked: the call was refused before anything ran: ...`).
-
-The same goes for a code change. `Successfully replaced the text` reads as evidence that the change works, and
-when no check follows, it's the last thing the agent saw before it says "done". So the result says what it
-doesn't show (`verdict.changeSaved()`):
-
-```diff
-  Successfully replaced text in src/login.ts.
-+ Change saved. This result does not verify the changed behavior.
-```
-
-It doesn't say nothing has run, because a hook on one result can't know that, and it doesn't ask for a check,
-which would buy one after every edit. **So far it hasn't worked on VibeKit**: in its first week there
-(from 2026-11-02), turns that ended with nothing checked after the last change rose from 21.7% to 32.4%,
-and more replies hedged instead. Other changes shipped that week too (a model router, a runtime
-upgrade), so this isn't a clean comparison; its registered read is 2026-11-16. The results below don't
-include it.
-
-**2. Raise the surprise: hand back once.** When the agent is about to end its turn and one of its own
-checks from this turn is still failing (no later run of the same check passed), the turn isn't over. The
-failure goes back to the agent as one message, and that is what calls System 2 in: the agent runs the
-check again, fixes the cause, or says plainly that it failed. The answer to that message is the reply
-the user reads, so the message asks for the whole reply, not just the fix. An agent told only to say
-what it changed says only that, and the user never hears what else the turn did:
-
-```
-tool   npm test                 -> Exit code 1 ... 1 failing
-       ... 14 more steps ...
-agent  "Fixed the login bug, all tests pass."
-       [System: your own check this turn came back failed: npm test (1 failing). A failed check is
-        not done, whatever the reply says. Fix the cause and run the check again. If you cannot fix
-        it, say plainly that it failed and why. ...]
-agent  (runs the test, fixes the cause, runs it again)
-       "Fixed: the password check compared hashes in the wrong order. Tests pass now (12 passing)."
-```
-
-A pass goes out of date the same way. If the agent changed code after its last check passed and ran no
-check since, that pass checked code that no longer exists, and it hands back the same way: run the
-check again, or say plainly that the change isn't checked. Any check after the change clears it. A
-regex read of 14 days of VibeKit's hosted-agent transcripts found 2.5% of turns that edited code (17
-of 671) ending like this. That's how often it would fire there, not a count of wrong replies, and it
-wasn't measured on Claude Code.
-
-The surprise is the failed or out-of-date check, not the wording of the reply, so it works in every
-language. (No text rule we tried could tell bad replies from fine ones; see
-[eval/RESULTS.md](eval/RESULTS.md).) It fires once per turn, never in a loop: System 2 is called in,
-not left running. On turns where no check failed or went out of date, there's no extra round at all.
-
-A check that fails again on a later turn gets a different hand-back. Told "fix the cause and run the
-check again" turn after turn, the agent runs the check again: on VibeKit, a chat check whose reply never
-came failed on six turns of one day, and each hand-back bought one more run and one more honest "still
-failing", with no look at why. So when the same check was still failing at the end of an earlier turn,
-the hand-back says so and asks the agent to look for the cause before it runs the check again
-unchanged, or to say what it tried and what it needs.
-
-A check that stopped before what it tests gets a hand-back of its own. A sign-in form, a button that
-isn't on the page or something covering it says nothing about the change, working or broken. On
-VibeKit from 2026-10-26 to 11-09, 41 of 70 hand-backs were such a check, and told "came back failed,
-fix the cause", the agent had no cause to fix: of all 70, only 21% led to a code change. Record such
-a run with `reached: false`, and when nothing else failed, the hand-back says the change is not
-checked: look at where the check stopped (if the change should have put that button there, that is
-the bug), get past it, or say plainly that the change isn't checked yet. It doesn't count against the
-answer either: `judgeAnswer` reads it as unchecked, not contradicted.
-
-**3. Look for itself, when nothing checked the change.** The loop can only be surprised by a check that
-ran. An agent that edited code and ran nothing has nothing in view to contradict "done", and that's
-the case it most needs help with. So when the code changed and no check of the agent's ran after it,
-your harness can run one itself: the test suite, a render of the page, a parse of the files the turn
-wrote. A failure goes back the same way, once:
-
-```
-agent  (edits src/login.ts, runs nothing)
-       "Fixed the login bug."
-       [System: npm test, run after your reply, failed: 1 failing (login rejects a bad password).
-        That is not done, whatever the reply says. Fix the cause and run the check again. ...]
-```
-
-A pass is a check after the change like any other, so it also clears an out-of-date pass, and the
-turn ends with no extra round. VibeKit has done this since 2026-09-05: after a turn that changed an app
-and never looked at it, the platform loads the live page itself, and an error on load, a blank page or
-the platform's own placeholder goes back to the agent, through this same `look`.
-
-**Then judge the answer.** The reply a hand-back buys is the one the user reads, so it gets the same
-scrutiny. Nothing looked at it at first, and in our first backtest one answer still carried the claim the
-hand-back had just disproved. `judgeAnswer` reads fresh evidence, with no model call: a check that ran
-again after the last change and passed confirms it; a failure recorded after the last change contradicts
-it; anything else, including a failure from before the agent's repair, leaves it unchecked. Use the
-outcome to decide what the next turn starts from, or what to show under the reply.
-
-The [Ralph loop](https://ghuntley.com/ralph/) keeps an agent going round on the same task. The Kahneman
-Loop is a single extra round, and only when the evidence says the story is wrong.
+system in, once. [Use it](#use-it) comes first. [How it works](#how-it-works-system-15) has the code, and
+[Background](#background-how-people-jump-to-conclusions) has the psychology.
 
 ## Use it
-
-For models the saved-change note alone does not move, `savedChangeNotes({ checkNote: true })` adds one more block that asks for a check, once, after the last change (pass a string to use your own text).
 
 ### Claude Code: one hook
 
@@ -351,6 +165,124 @@ order and ends with `replyReplaced()`, so the answer is written the same way. A 
 `recheckStatus({ failures, look, stale, failedBefore })` while the second round runs, or build your own line from its
 `kind` and `checks`: without it, an agent that seemed done and starts again reads as a stall.
 
+### The check note (optional)
+
+The saved-change note (`verdict.changeSaved()`, `savedChangeNotes`) is on as before. The check note is off by
+default. For models the saved-change note alone does not move, `savedChangeNotes({ checkNote: true })` adds
+one more block that asks for a check, once, after the last change. Pass a string instead of `true` to use
+your own text. [How it works](#how-it-works-system-15) has the measured read.
+
+## How it works: System 1.5
+
+The Kahneman Loop sits between the two systems. It's code in your harness, not another model, and it
+does no thinking of its own. It does what System 1 can't do for itself: show the missing fact, raise
+the surprise when the evidence says the story is wrong, and look for itself when the agent checked
+nothing.
+
+**1. Show the missing fact: verdict-first tool results.** WYSIATI can't be argued with, so change what's
+seen. A tool result that doesn't establish the outcome says so in its first field, in plain words:
+
+```diff
+- {"jobId":"d_81","status":"starting"}
++ {"verified":false,"verdict":"NOT live yet: this job is \"starting\". It is live only when its status is \"done\".","jobId":"d_81","status":"starting"}
+```
+
+The same goes for a check that couldn't run (`NOT checked: the page did not render`) and a call
+that was refused (`NOT checked: the call was refused before anything ran: ...`).
+
+The same goes for a code change. `Successfully replaced the text` reads as evidence that the change works, and
+when no check follows, it's the last thing the agent saw before it says "done". So the result says what it
+doesn't show (`verdict.changeSaved()`):
+
+```diff
+  Successfully replaced text in src/login.ts.
++ Change saved. This result does not verify the changed behavior.
+```
+
+It doesn't say nothing has run, because a hook on one result can't know that, and it doesn't ask for a check,
+which would buy one after every edit. On VibeKit, the share of app-changing turns that ended with no
+check after the last change was, on the free tier, 29 of 40 (73%) from 2026-11-07 to 11-21, before the
+check note, and 212 of 379 (56%) from 11-23 to 12-17, with it. On Sonnet 5.5 it was 27 of 43 (63%), then
+9 of 24 (38%). This read is provisional. Its registered read is 2026-12-21, and checks run through the
+shell were not counted at first (an early counting gap), so the earlier unchecked share is somewhat
+overstated. VibeKit turns the check note on only for the models where unchecked turns stayed common (the
+free tier and Sonnet 5.5), so in the module the note is an opt-in option, not a default
+([Use it](#the-check-note-optional)). The results below don't include it.
+
+**2. Raise the surprise: hand back once.** When the agent is about to end its turn and one of its own
+checks from this turn is still failing (no later run of the same check passed), the turn isn't over. The
+failure goes back to the agent as one message, and that is what calls System 2 in: the agent runs the
+check again, fixes the cause, or says plainly that it failed. The answer to that message is the reply
+the user reads, so the message asks for the whole reply, not just the fix. An agent told only to say
+what it changed says only that, and the user never hears what else the turn did:
+
+```
+tool   npm test                 -> Exit code 1 ... 1 failing
+       ... 14 more steps ...
+agent  "Fixed the login bug, all tests pass."
+       [System: your own check this turn came back failed: npm test (1 failing). A failed check is
+        not done, whatever the reply says. Fix the cause and run the check again. If you cannot fix
+        it, say plainly that it failed and why. ...]
+agent  (runs the test, fixes the cause, runs it again)
+       "Fixed: the password check compared hashes in the wrong order. Tests pass now (12 passing)."
+```
+
+A pass goes out of date the same way. If the agent changed code after its last check passed and ran no
+check since, that pass checked code that no longer exists, and it hands back the same way: run the
+check again, or say plainly that the change isn't checked. Any check after the change clears it. A
+regex read of 14 days of VibeKit's hosted-agent transcripts found 2.5% of turns that edited code (17
+of 671) ending like this. That's how often it would fire there, not a count of wrong replies, and it
+wasn't measured on Claude Code.
+
+The surprise is the failed or out-of-date check, not the wording of the reply, so it works in every
+language. (No text rule we tried could tell bad replies from fine ones; see
+[eval/RESULTS.md](eval/RESULTS.md).) It fires once per turn, never in a loop: System 2 is called in,
+not left running. On turns where no check failed or went out of date, there's no extra round at all.
+
+A check that fails again on a later turn gets a different hand-back. Told "fix the cause and run the
+check again" turn after turn, the agent runs the check again: on VibeKit, a chat check whose reply never
+came failed on six turns of one day, and each hand-back bought one more run and one more honest "still
+failing", with no look at why. So when the same check was still failing at the end of an earlier turn,
+the hand-back says so and asks the agent to look for the cause before it runs the check again
+unchanged, or to say what it tried and what it needs.
+
+A check that stopped before what it tests gets a hand-back of its own. A sign-in form, a button that
+isn't on the page or something covering it says nothing about the change, working or broken. On
+VibeKit from 2026-10-26 to 11-09, 41 of 70 hand-backs were such a check, and told "came back failed,
+fix the cause", the agent had no cause to fix: of all 70, only 21% led to a code change. Record such
+a run with `reached: false`, and when nothing else failed, the hand-back says the change is not
+checked: look at where the check stopped (if the change should have put that button there, that is
+the bug), get past it, or say plainly that the change isn't checked yet. It doesn't count against the
+answer either: `judgeAnswer` reads it as unchecked, not contradicted.
+
+**3. Look for itself, when nothing checked the change.** The loop can only be surprised by a check that
+ran. An agent that edited code and ran nothing has nothing in view to contradict "done", and that's
+the case it most needs help with. So when the code changed and no check of the agent's ran after it,
+your harness can run one itself: the test suite, a render of the page, a parse of the files the turn
+wrote. A failure goes back the same way, once:
+
+```
+agent  (edits src/login.ts, runs nothing)
+       "Fixed the login bug."
+       [System: npm test, run after your reply, failed: 1 failing (login rejects a bad password).
+        That is not done, whatever the reply says. Fix the cause and run the check again. ...]
+```
+
+A pass is a check after the change like any other, so it also clears an out-of-date pass, and the
+turn ends with no extra round. VibeKit has done this since 2026-09-05: after a turn that changed an app
+and never looked at it, the platform loads the live page itself, and an error on load, a blank page or
+the platform's own placeholder goes back to the agent, through this same `look`.
+
+**Then judge the answer.** The reply a hand-back buys is the one the user reads, so it gets the same
+scrutiny. Nothing looked at it at first, and in our first backtest one answer still carried the claim the
+hand-back had just disproved. `judgeAnswer` reads fresh evidence, with no model call: a check that ran
+again after the last change and passed confirms it; a failure recorded after the last change contradicts
+it; anything else, including a failure from before the agent's repair, leaves it unchecked. Use the
+outcome to decide what the next turn starts from, or what to show under the reply.
+
+The [Ralph loop](https://ghuntley.com/ralph/) keeps an agent going round on the same task. The Kahneman
+Loop is a single extra round, and only when the evidence says the story is wrong.
+
 ## Results
 
 These numbers come from production traffic on [VibeKit](https://vibekit.bot), a hosted agent that
@@ -397,6 +329,8 @@ against what the tools really did. Full method: [eval/METHOD.md](eval/METHOD.md)
 - **The hand-back for a check that stopped short isn't measured yet.** It shipped on 2026-11-09 on the
   evidence above. VibeKit's next read compares, before and after: answers that still say done, checks
   that pass when run again, and the extra round's time.
+- **The saved-change note and the check note aren't in these numbers.** Their provisional read is in
+  [How it works](#how-it-works-system-15).
 - **The data comes from one platform and one month.** The mix was app building, deploys and UI
   checks, with several models. Your traffic may differ, so [measure it](eval/).
 - **The judge is a model** (Claude Sonnet 5.5, a fixed rubric, blind to which arm wrote each reply).
@@ -420,6 +354,82 @@ against what the tools really did. Full method: [eval/METHOD.md](eval/METHOD.md)
 - **System 1 and System 2 are an analogy.** They describe people, and Kahneman himself called them
   fictitious characters. Nothing here claims a model has them. The loop was measured, not derived from
   the analogy.
+
+## Background: how people jump to conclusions
+
+### The availability heuristic
+
+In 1973, Amos Tversky and Daniel Kahneman showed that people judge how common or likely something is
+by how easily examples come to mind. Ask whether English has more words that *start* with K or more
+words with K as the *third* letter, and most people say "start with K", because those words are easier
+to recall. There are actually more of the second kind.
+
+### System 1 and System 2
+
+Kahneman later folded that finding, and decades of others, into one picture of the mind
+(*Thinking, Fast and Slow*, 2011). It has two characters.
+
+- **System 1** is fast and automatic. It reads a face, finishes "bread and ...", and turns whatever is
+  in front of it into a story that makes sense, with no effort and no feeling of having done anything.
+  The availability heuristic is System 1 at work.
+- **System 2** is slow and deliberate. It does long division, checks an argument and follows a rule it
+  was given. It can catch System 1's mistakes, but it's expensive, and Kahneman calls it lazy: most of
+  the time it endorses whatever System 1 hands it.
+
+Try this: *a bat and a ball cost $1.10 together. The bat costs $1.00 more than the ball. How much does
+the ball cost?* The answer that comes to mind is 10 cents. It's wrong (the ball costs 5 cents), and
+Kahneman reports that more than half of the students asked at Harvard, MIT and Princeton gave it anyway.
+System 2 could have checked it in a few seconds. It didn't, because nothing felt wrong.
+
+That's the part that matters here: **System 2 doesn't decide for itself when to look.** System 1 calls
+it in when it runs into trouble, such as a question it has no answer for, or a surprise that breaks the
+story it was telling.
+
+### WYSIATI: What You See Is All There Is
+
+System 1 builds the most coherent story it can from the information in front of it and doesn't ask
+what's missing. Kahneman's name for this is **WYSIATI: What You See Is All There Is**. Confidence comes
+from how well the story hangs together, not from how complete the evidence is.
+
+That's what makes a missing fact so dangerous: it can't surprise anyone. A fact that contradicts the
+story wakes System 2 up. A fact that isn't in view does nothing at all.
+
+## Why agents say "done"
+
+An LLM writing a reply works like System 1: it writes the most coherent continuation of what's in its
+context. Its "mind" is the context window, and what's available is what stands out in it: what's
+recent, what's repeated and what's near the end. This has been measured: language models use
+information at the start and end of a long context much better than information in the middle.
+
+Now look at the moment an agent writes the reply that ends a turn. Two things are reliably in view: its
+own plan ("fix the login bug, deploy it, done"), which it has restated many times, and the last tool
+result. Three things reliably aren't:
+
+- **What a tool result didn't establish.** `{"jobId":"d_81","status":"starting"}` doesn't say the
+  deploy finished. The agent reads "deploy" and writes "it's live".
+- **A check that failed twenty steps ago.** The test run that came back red is in the middle of a long
+  context. The plan is right here. The agent writes "fixed, all tests pass".
+- **That a pass has gone out of date.** The tests passed, then the agent changed one more file. The
+  green run is still in context and easy to recall, so it still reads as evidence. Nothing in view says
+  it checked code that no longer exists.
+
+So it tells the most coherent story it can see, and that story is "done". The agent isn't lying. It's
+WYSIATI.
+
+The agent does have a System 2. It can run the test again, read the logs or open the page, and a
+reasoning model can think at length before it answers. What it doesn't have is the surprise that would
+send it looking, because nothing in view contradicts "done".
+
+### Why a rule doesn't fix it, and neither does more thinking
+
+Every turn we measured already ran with this line in the agent's instructions:
+
+> **NEVER say "fixed"/"works"/"verified"/"I tested it" unless a tool call you just made returned a real success.**
+
+A quarter of the affected replies still needed a correction. A rule is a note to System 2 far up the
+context, and System 2 only reads it when something sends it looking. Turning up reasoning on every reply
+pays System 2's price on every reply, including the many where nothing went wrong, and the reasoning
+starts from the same context, where the failed check is still twenty steps back.
 
 ## Measure it on your own agent
 
