@@ -1,6 +1,6 @@
 {
   "name": "kahneman-loop",
-  "description": "A Stop hook that hands Claude its own failed or out-of-date check back once, before it can say done.",
+  "description": "A Stop hook that hands Claude its own failed or out-of-date check back once, before it can say done, and a note after a code edit that the change is saved but not checked.",
   "author": { "name": "VibeKit-Bot" },
   "homepage": "https://github.com/VibeKit-Bot/kahneman-loop",
   "repository": "https://github.com/VibeKit-Bot/kahneman-loop",

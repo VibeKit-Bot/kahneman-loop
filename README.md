@@ -40,12 +40,24 @@ system in, once. [Use it](#use-it) comes first. [How it works](#how-it-works-sys
 /plugin install kahneman-loop@kahneman-loop
 ```
 
-That registers the Stop hook for every project on your machine (user scope). Pick `--scope project` or
+That registers the Stop hook and the post-edit hook for every project on your machine (user scope). Pick `--scope project` or
 `--scope local` on `claude plugin install` to limit it to one project. Run `/hooks` to see it, listed under
-`Stop` as coming from the plugin. The plugin runs [claude-code/stop-hook.mjs](claude-code/stop-hook.mjs) as it
+`Stop` and `PostToolUse` as coming from the plugin. The plugin runs [claude-code/stop-hook.mjs](claude-code/stop-hook.mjs) as it
 is, with no arguments. It reads the session transcript and the output files of background commands Claude
 started, and it never runs a check of its own. A plugin's hook has the same arguments everywhere, so `--check`
 (below) needs the settings way. Use one way or the other, not both, or the hook runs twice.
+
+**The plugin also adds a note after a code edit.** It registers a second hook, a PostToolUse hook that runs
+[claude-code/post-edit-hook.mjs](claude-code/post-edit-hook.mjs) after Edit, MultiEdit, Write and NotebookEdit.
+After a change to a code file, Claude sees the saved-change note, and with the first code edit of each of your
+prompts it also sees the [check note](#the-check-note-optional) ("Check it once after your last change, before
+you say it works."). The check note comes once per prompt, not after every edit, because a hook can't tell
+which edit is the last. Edits to `.md`, `.mdx`, `.markdown`, `.rst` and `.txt` files get nothing. The hook
+reads only the tool name, the file path and the prompt id, keeps no path or text, and never runs anything.
+The evidence for the check note is provisional until the read registered for 2026-12-21; the figures
+so far are in [How it works](#how-it-works-system-15). To go without it, install by hand (below) with only
+the Stop hook. Claude Code has no switch for one hook of a plugin: `/plugin disable kahneman-loop` turns off
+both, and `disableAllHooks` in your settings turns off every hook.
 
 **Or set it up by hand.** Clone the repo and add the hook to your settings:
 
@@ -185,8 +197,8 @@ order and ends with `replyReplaced()`, so the answer is written the same way. A 
 
 ### The check note (optional)
 
-The saved-change note (`verdict.changeSaved()`, `savedChangeNotes`) is on as before. The check note is off by
-default. For models the saved-change note alone does not move, `savedChangeNotes({ checkNote: true })` adds
+The saved-change note (`verdict.changeSaved()`, `savedChangeNotes`) is on as before. In the module the check note is off by
+default (the Claude Code plugin turns it on, above). For models the saved-change note alone does not move, `savedChangeNotes({ checkNote: true })` adds
 one more block that asks for a check, once, after the last change. Pass a string instead of `true` to use
 your own text. [How it works](#how-it-works-system-15) has the measured read.
 

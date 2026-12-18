@@ -1,12 +1,12 @@
 {
   "name": "kahneman-loop",
-  "description": "The Kahneman Loop Stop hook for Claude Code",
+  "description": "The Kahneman Loop hooks for Claude Code",
   "owner": { "name": "VibeKit-Bot" },
   "plugins": [
     {
       "name": "kahneman-loop",
       "source": "./",
-      "description": "A Stop hook that hands Claude its own failed or out-of-date check back once, before it can say done."
+      "description": "A Stop hook that hands Claude its own failed or out-of-date check back once, before it can say done, and a note after a code edit that the change is saved but not checked."
     }
   ]
 }
