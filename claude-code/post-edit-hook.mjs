@@ -27,7 +27,7 @@
 // no file path or text, and never runs anything. Bad input exits 0 and says nothing.
 
 import { createHash } from 'node:crypto';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, openSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -47,8 +47,8 @@ export function editedPath(input) {
 
 /** True the first time it is asked for this turn (or session), false after. The marker is an empty file in the temp dir. */
 export function firstThisTurn(input, dir = tmpdir()) {
-  const turn = typeof input.prompt_id === 'string' && input.prompt_id ? `p:${input.prompt_id}` : `s:${input.session_id}`;
-  if (turn.length < 3) return false; // no ids at all: stay quiet rather than repeat
+  if (typeof input.session_id !== 'string' || !input.session_id) return false; // no session id: no check note, rather than one every time
+  const turn = typeof input.prompt_id === 'string' && input.prompt_id ? `p:${input.prompt_id}` : 's';
   const name = `kahneman-loop-check-note-${createHash('sha256').update(`${input.session_id}|${turn}`).digest('hex').slice(0, 24)}`;
   try { closeSync(openSync(join(dir, name), 'wx')); return true; } catch { return false; }
 }
@@ -73,4 +73,6 @@ function main() {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+// Node's module URL is the real path; argv[1] may go through a symlink (a plugin root can).
+const isMain = () => { try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href; } catch { return false; } };
+if (process.argv[1] && isMain()) main();

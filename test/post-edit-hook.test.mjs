@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,4 +88,21 @@ test('malformed or empty stdin exits 0 and says nothing', () => {
     assert.equal(r.out, '', JSON.stringify(bad));
     assert.equal(r.err, '', JSON.stringify(bad));
   }
+});
+
+test('it runs the same through a symlinked plugin root', () => {
+  const dir = tmp();
+  symlinkSync(fileURLToPath(new URL('../claude-code', import.meta.url)), join(dir, 'link'));
+  const r = spawnSync('node', [join(dir, 'link', 'post-edit-hook.mjs')], { input: JSON.stringify(call('Edit', { file_path: '/repo/a.ts' })), env: { ...process.env, TMPDIR: tmp() } });
+  assert.equal(r.status, 0);
+  assert.equal(JSON.parse(r.stdout.toString()).hookSpecificOutput.additionalContext, `${CHANGE_SAVED}\n${CHECK_NOTE}`);
+});
+
+test('with no session id the saved-change note comes and the check note never does, and no marker is kept', () => {
+  const dir = tmp();
+  for (const ids of [{ session_id: undefined, prompt_id: undefined }, { session_id: undefined }, { session_id: '' }]) {
+    assert.equal(noteFor({ tool_name: 'Edit', tool_input: { file_path: '/repo/a.ts' }, ...ids }, dir), CHANGE_SAVED);
+    assert.equal(noteFor({ tool_name: 'Edit', tool_input: { file_path: '/repo/a.ts' }, ...ids }, dir), CHANGE_SAVED);
+  }
+  assert.deepEqual(readdirSync(dir), []);
 });
