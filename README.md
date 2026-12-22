@@ -303,6 +303,14 @@ turn ends with no extra round. VibeKit has done this since 2026-09-05: after a t
 and never looked at it, the platform loads the live page itself, and an error on load, a blank page or
 the platform's own placeholder goes back to the agent, through this same `look`.
 
+**4. The person's own report counts as evidence.** A pass from your harness (a headless render, say)
+says nothing about the browser or device the person was on. When they report a problem with the version
+they were using ("it crashed on my phone") and the agent's reply says it works, `report` on
+`runTurnWithHandBack` (built with `userReportLook`) hands it back once: a passing check does not
+overrule what they saw, so reproduce it and fix the cause, or say it could not be reproduced. You decide
+what counts as a report and what counts as a claim; a reply that claims nothing is left alone, and
+`judgeAnswer` never reads an answer over a report as confirmed (`reported`).
+
 **Then judge the answer.** The reply a hand-back buys is the one the user reads, so it gets the same
 scrutiny. Nothing looked at it at first, and in our first backtest one answer still carried the claim the
 hand-back had just disproved. `judgeAnswer` reads fresh evidence, with no model call: a check that ran
