@@ -269,6 +269,32 @@ export interface Look {
 const clip = (s: string, n: number): string => s.replace(/\s+/g, ' ').replace(/[[\]]/g, '').trim().slice(0, n);
 
 /**
+ * What the person told you about the version they were using, as a `Look`:
+ * hard evidence the reply is false that no check of yours can overrule. An
+ * agent said "verified working" from a headless pass while the person said
+ * their phone's browser crashed; the harness's own pass looked at a different
+ * browser, so it never contradicted them, and nothing else did either. Their
+ * report is about the version served when they sent it, so it asks for what no
+ * pass can give: reproduce the error they described, or say it could not be
+ * reproduced, and never call it working on a different check's say-so.
+ *
+ * Build it only for a turn whose reply claims the thing works (your own test
+ * for "claims": a wrong guess costs one continuation). `report` is a short
+ * description or the person's own words; it goes in clipped, brackets removed.
+ */
+export function userReportLook(report: string): Look {
+  const said = clip(report, 160);
+  return {
+    key: "the person's own report",
+    saw: `the person reported a problem with the version they were using, before your changes this turn: "${said}"`,
+    ask:
+      'A check of yours that passed does not overrule what they saw, and it may have looked at a different browser or device. ' +
+      'Reproduce the problem they described and fix its cause, or say plainly that you could not reproduce it and what you tried. ' +
+      'Do not call it working unless you have reproduced what they reported and seen it gone.',
+  };
+}
+
+/**
  * How the answer to any hand-back is written. The answer replaces the reply
  * it corrects, so it is the only reply the user reads, and it has to be the
  * whole reply. Told only to say what it changed, the agent says only that: the
@@ -444,10 +470,16 @@ export function judgeAnswer(input: {
   checkedFinal: boolean;
   /** Your harness's look after the answer, when it looked again; null or left out when it could not. */
   lookAgain?: Look | null;
+  /**
+   * The person reported a problem with the version the answer describes
+   * (`userReportLook`). What they saw is not something a passing check can
+   * clear, so the answer is never `confirmed`; a failure still `contradicted`.
+   */
+  reported?: boolean;
 }): AnswerOutcome {
   if (input.current === false) return 'unchecked';
   if (input.fresh > 0 || input.lookAgain?.saw) return 'contradicted';
-  if (input.standing > 0) return 'unchecked';
+  if (input.standing > 0 || input.reported) return 'unchecked';
   if (input.handedBack !== 'look') return input.checkedFinal ? 'confirmed' : 'unchecked';
   return input.lookAgain && input.lookAgain.saw === null ? 'confirmed' : 'unchecked';
 }
@@ -516,6 +548,14 @@ export async function runTurnWithHandBack<M>(opts: {
   look?: (reply: string) => Promise<Look | null>;
   /** Show the user that the agent is rechecking (recheckStatus), before the second round starts. */
   onRecheck?: (status: RecheckStatus) => void;
+  /**
+   * The person reported a problem with the version they were using
+   * (`userReportLook`). When `claims(reply)` says the reply calls it working,
+   * the report is handed back once like any look, unless a failing check of the
+   * agent's or a look that found something already is. The answer is never
+   * `confirmed` (judgeAnswer `reported`). A reply that claims nothing is left alone.
+   */
+  report?: { text: string; claims: (reply: string) => boolean };
 }): Promise<{ reply: string; handedBack: boolean; outcome?: AnswerOutcome }> {
   const { ledger } = opts;
   // A look that throws is a look that could not run: it never breaks the turn.
@@ -534,6 +574,12 @@ export async function runTurnWithHandBack<M>(opts: {
     const seen = await lookAt(reply);
     if (seen?.saw) look = seen;
     else if (seen) stale = [];
+  }
+  // The person's own report: only under a claim, and after the harness's own evidence, which is more specific.
+  const reported = !!opts.report && opts.report.claims(reply);
+  if (reported && !failures.length && !look) {
+    look = userReportLook(opts.report!.text);
+    stale = [];
   }
   // A copy, so a caller that edits its own list during the second round does
   // not change which checks the hand-back named or how the answer is judged.
@@ -554,6 +600,8 @@ export async function runTurnWithHandBack<M>(opts: {
     fresh: ledger.freshFailures(among).length,
     checkedFinal: handedBack !== 'look' && ledger.passedAfter(keys, mark),
     lookAgain: handedBack === 'look' ? await lookAt(answer) : undefined,
+    // The replacement can claim it works over the report too, whatever handed the turn back.
+    reported: reported || (!!opts.report && opts.report.claims(answer)),
   });
   return { reply: answer, handedBack: true, outcome };
 }

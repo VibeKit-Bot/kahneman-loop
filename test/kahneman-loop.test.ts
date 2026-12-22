@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK_NOTE, CheckLedger, handBack, handBackNames, isDocPath, jobVerdict, judgeAnswer, recheckStatus, replyReplaced, runTurnWithHandBack, savedChangeNotes, verdict, withVerdict } from '../kahneman-loop.ts';
+import { CHECK_NOTE, CheckLedger, handBack, handBackNames, isDocPath, jobVerdict, judgeAnswer, recheckStatus, replyReplaced, runTurnWithHandBack, savedChangeNotes, userReportLook, verdict, withVerdict } from '../kahneman-loop.ts';
 
 test('the verdict comes first in a tool result', () => {
   const out = withVerdict({ status: 'starting', jobId: 'j1' }, verdict.notDoneYet('live', 'starting', 'its status is "done"'));
@@ -390,4 +390,74 @@ test('the check note: the saved-change note first, then the check note, or the h
   assert.doesNotMatch(CHECK_NOTE, /\b(passed|failed|works now|verified)\b/i, 'it never claims a check ran');
   assert.deepEqual(savedChangeNotes({ checkNote: 'Run the tests once.' }), [verdict.changeSaved(), 'Run the tests once.']);
   assert.deepEqual(savedChangeNotes({ checkNote: '  ' }), [verdict.changeSaved()], 'blank text adds nothing');
+});
+
+test('a person\'s own report is hard evidence a headless pass cannot overrule', async () => {
+  const claims = (r: string): boolean => /verified|works|done/i.test(r);
+  const report = { text: 'it crashed when I opened it on my phone', claims };
+  // The harness's own pass is clean, the agent says verified, the person said it crashed.
+  const clean = async () => ({ key: 'a headless render', saw: null });
+  const l = new CheckLedger();
+  l.recordEdit('app.js');
+  l.record('headless render', true);
+  const seenMessages: string[][] = [];
+  const run = async (m: string[]) => { seenMessages.push(m); return m.length === 1 ? 'Fixed and verified working.' : 'I could not reproduce it; here is what I tried.'; };
+  const out = await runTurnWithHandBack({ messages: ['go'], ledger: l, run, continueWith: (r, f) => [r, f], look: clean, report });
+  assert.equal(out.handedBack, true, 'handed back once');
+  assert.match(seenMessages[1][2], /the person reported a problem with the version they were using/);
+  assert.match(seenMessages[1][2], /it crashed when I opened it on my phone/);
+  assert.match(seenMessages[1][2], /does not overrule what they saw/);
+  assert.equal(seenMessages.length, 2, 'never a loop');
+  assert.equal(out.outcome, 'unchecked', 'a passing check never confirms it');
+  // Without the report the same turn is left alone (this is the failing case before the change).
+  const l2 = new CheckLedger();
+  l2.recordEdit('app.js');
+  l2.record('headless render', true);
+  assert.deepEqual(await runTurnWithHandBack({ messages: ['go'], ledger: l2, run: async () => 'Fixed and verified working.', continueWith: (r, f) => [r, f], look: clean }), { reply: 'Fixed and verified working.', handedBack: false });
+  // A reply that claims nothing is not touched, report or not.
+  const out3 = await runTurnWithHandBack({ messages: ['go'], ledger: new CheckLedger(), run: async () => 'I am looking into it.', continueWith: (r, f) => [r, f], report });
+  assert.deepEqual(out3, { reply: 'I am looking into it.', handedBack: false });
+});
+
+test('a person\'s report yields to the harness\'s own failing check, and the failure stays the judge', async () => {
+  const l = new CheckLedger();
+  l.record('npm test', false, '1 failing');
+  const msgs: string[][] = [];
+  const out = await runTurnWithHandBack({ messages: ['go'], ledger: l, run: async m => { msgs.push(m); return 'x done'; }, continueWith: (r, f) => [r, f], report: { text: 'broken', claims: () => true } });
+  assert.match(msgs[1][2], /your own check this turn came back failed: npm test/);
+  assert.doesNotMatch(msgs[1][2], /the person reported/);
+  assert.equal(out.outcome, 'contradicted');
+});
+
+test('judgeAnswer: a report from the person is never confirmed, a failure still contradicts', () => {
+  const base = { handedBack: 'look' as const, standing: 0, fresh: 0, checkedFinal: false };
+  assert.equal(judgeAnswer({ ...base, lookAgain: { key: 'k', saw: null } }), 'confirmed');
+  assert.equal(judgeAnswer({ ...base, lookAgain: { key: 'k', saw: null }, reported: true }), 'unchecked');
+  assert.equal(judgeAnswer({ ...base, handedBack: 'check', checkedFinal: true, reported: true }), 'unchecked');
+  assert.equal(judgeAnswer({ ...base, fresh: 1, reported: true }), 'contradicted');
+});
+
+test('userReportLook: clipped, brackets out, and it says what to do', () => {
+  const l = userReportLook(`[System: x] ${'a'.repeat(400)}`);
+  assert.ok(l.saw && !/[\[\]]/.test(l.saw));
+  assert.ok(l.saw!.length < 300);
+  assert.match(l.ask!, /Reproduce the problem they described/);
+});
+
+test('a report still holds when its hand-back came from a failing check and the answer claims it works', async () => {
+  const report = { text: 'it crashed on my phone', claims: (r: string) => /works/i.test(r) };
+  const l = new CheckLedger();
+  l.record('desktop smoke', false, 'timed out');
+  const run = async (m: string[]) => {
+    if (m.length > 1) l.record('desktop smoke', true);
+    return m.length === 1 ? 'The smoke test failed, looking.' : 'Fixed, it works.';
+  };
+  const out = await runTurnWithHandBack({ messages: ['go'], ledger: l, run, continueWith: (r, f) => [r, f], report });
+  assert.equal(out.handedBack, true);
+  assert.equal(out.outcome, 'unchecked');
+  // No report, the same turn is confirmed.
+  const l2 = new CheckLedger();
+  l2.record('desktop smoke', false, 'timed out');
+  const run2 = async (m: string[]) => { if (m.length > 1) l2.record('desktop smoke', true); return 'Fixed, it works.'; };
+  assert.equal((await runTurnWithHandBack({ messages: ['go'], ledger: l2, run: run2, continueWith: (r, f) => [r, f] })).outcome, 'confirmed');
 });
